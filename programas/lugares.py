@@ -12,7 +12,7 @@ ROM = re.compile(r'^(I{1,3}|IV|VI{0,3}|IX|XI{0,3}|XIV|XVI{0,3}|XIX|XX)$')
 SIN = {'', 'NINGUNO', 'SIN NOMBRE', 'SN', 'S/N', 'INNOMINADA', 'NO ESPECIFICADO', 'SIN REFERENCIA', 'DOMICILIO CONOCIDO'}
 TIPO = {'AVENIDA': 'Av.', 'BOULEVARD': 'Blvd.', 'CALZADA': 'Calz.', 'CARRETERA': 'Carr.', 'PRIVADA': 'Priv.', 'CERRADA': 'Cda.', 'CALLEJON': 'Cjón.', 'PROLONGACION': 'Prol.', 'CIRCUITO': 'Cto.', 'PERIFERICO': 'Periférico', 'EJE VIAL': 'Eje', 'ANDADOR': 'And.', 'CAMINO': 'Camino', 'CALLE': 'Calle', 'RETORNO': 'Ret.', 'DIAGONAL': 'Diag.', 'AUTOPISTA': 'Autopista', 'PASAJE': 'Pasaje', 'VIADUCTO': 'Viaducto', 'TERRACERIA': 'Terracería', 'VEREDA': 'Vereda', 'PEATONAL': 'Peatonal', 'AMPLIACION': 'Ampl.', 'CORREDOR': 'Corredor'}
 # clase del sitio por inicio del código SCIAN: H hospital, S consulta y clínica, F farmacia, G gasolinera, A agua, V víveres, T herramienta, D dormir, M mecánica, E escuela, P seguridad y protección civil
-SITIO = [('6221', 'H'), ('6222', 'H'), ('6223', 'H'), ('6211', 'S'), ('6214', 'S'), ('6215', 'S'), ('6219', 'S'), ('46411', 'F'), ('46841', 'G'), ('46842', 'G'), ('312112', 'A'), ('2221', 'A'), ('462', 'V'), ('46711', 'T'), ('46721', 'T'), ('7211', 'D'), ('72121', 'D'), ('81111', 'M'), ('6111', 'E'), ('6113', 'E')]
+SITIO = [('62422', 'R'), ('6221', 'H'), ('6222', 'H'), ('6223', 'H'), ('6211', 'S'), ('6214', 'S'), ('6215', 'S'), ('6219', 'S'), ('46411', 'F'), ('46841', 'G'), ('46842', 'G'), ('312112', 'A'), ('2221', 'A'), ('462', 'V'), ('46711', 'T'), ('46721', 'T'), ('7211', 'D'), ('72121', 'D'), ('81111', 'M'), ('6111', 'E'), ('6113', 'E')]
 SEG = re.compile(r'BOMBERO|PROTECCION CIVIL|CRUZ ROJA|AMBULANCIA|PARAMEDIC|POLICIA|SEGURIDAD PUBLICA|COMANDANCIA|GUARDIA NACIONAL|ALBERGUE|REFUGIO TEMPORAL')
 
 
@@ -51,7 +51,7 @@ def main(ent, s1, s2):
         if c: cp[m, c].append((la, lo))
         if v: cal[m, v, a or l, c].append((la, lo, num if num < 60000 else 0))
         k = next((q for p, q in SITIO if r['CODIGO_ACT'].startswith(p)), None)
-        if r['CODIGO_ACT'][:3] in ('931', '624', '621', '561') and SEG.search(r['NOM_ESTAB'].upper()) and not re.search(r'SINDICATO|DEPORTIV', r['NOM_ESTAB'].upper()): k = 'P'
+        if r['CODIGO_ACT'][:3] in ('931', '624', '621', '561') and SEG.search(r['NOM_ESTAB'].upper()) and not re.search(r'SINDICATO|DEPORTIV', r['NOM_ESTAB'].upper()): k = k if k == 'R' else 'P'
         if k: sit[m].append((k, nombre(r['NOM_ESTAB']), (v + (' ' + str(num) if num else '')).strip(), a, la, lo))
     md = statistics.median
     def por(D):                                    # por municipio, una sola pasada

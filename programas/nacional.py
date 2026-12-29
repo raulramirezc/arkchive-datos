@@ -8,7 +8,7 @@ Uso: python3 scripts/nacional.py salud    ESTABLECIMIENTO_SALUD_AAAAMM.xlsx sali
      python3 scripts/nacional.py emergencia carpeta_con_zip_del_denue salida.tsv.gz
      python3 scripts/nacional.py estados  mgee.geojson salida.json
 Fuentes: DGIS (CLUES), INEGI-SICT-IMT (Red Nacional de Caminos), INEGI (DENUE y Marco Geoestadístico), CNE (precios de combustible) y hearham.com."""
-import collections, glob, gzip, json, os, re, sqlite3, struct, sys
+import collections, glob, gzip, json, math, os, re, sqlite3, struct, sys
 
 
 def gz(p, L):
@@ -33,62 +33,41 @@ def tit(s):
     return ' '.join(r)
 
 
-# institución del catálogo → clave corta que usa el filtro de la app
-INST = {'IMB': 'IMSS-BIENESTAR', 'IMS': 'IMSS', 'IST': 'ISSSTE', 'SSA': 'Secretaría de Salud', 'PMX': 'PEMEX', 'SDN': 'SEDENA', 'SMA': 'SEMAR', 'DIF': 'DIF', 'CRO': 'Cruz Roja', 'SMP': 'Privado', 'UNI': 'Universitario', 'EST': 'Estatal', 'MUN': 'Municipal', 'OTR': 'Otra'}
+# Mismas reglas que ArkClues.java: así, comparar una edición hecha en el teléfono con otra de aquí no inventa cambios
+INST = {'IMB': 'IMSS-BIENESTAR', 'IMO': 'IMSS-BIENESTAR', 'IMS': 'IMSS', 'IST': 'ISSSTE', 'SSA': 'SSA', 'CRO': 'Cruz Roja', 'PMX': 'PEMEX', 'PEM': 'PEMEX', 'SDN': 'SEDENA', 'SMA': 'SEMAR', 'SMP': 'Privado', 'HUN': 'Universitario', 'SME': 'Estatal', 'SMM': 'Municipal', 'HIN': 'SSA', 'CIJ': 'SSA'}
+CLA = {'IMO': 'IMB', 'PEM': 'PMX', 'HIN': 'SSA', 'CIJ': 'SSA'}; CLS = set('IMB IMS IST SSA CRO PMX SDN SMA SMP HUN SME SMM DIF'.split())
 
 
-def inst(c, n):
-    c = c.strip().upper(); n = n.upper()
-    if c in ('IMB', 'IMO') or 'BIENESTAR' in n: return 'IMB'
-    if c == 'IMS' or 'MEXICANO DEL SEGURO SOCIAL' in n: return 'IMS'
-    if c == 'IST' or 'TRABAJADORES DEL ESTADO' in n: return 'IST'
-    if c == 'SMP' or 'PRIVAD' in n: return 'SMP'
-    if c == 'CRO' or 'CRUZ ROJA' in n: return 'CRO'
-    if c in ('PMX', 'PEM') or 'PETR' in n: return 'PMX'
-    if c in ('SDN', 'SEDENA') or 'DEFENSA' in n: return 'SDN'
-    if c in ('SMA', 'SEMAR') or 'MARINA' in n: return 'SMA'
-    if c == 'DIF' or 'DESARROLLO INTEGRAL' in n: return 'DIF'
-    if c in ('HUN', 'UNI') or 'UNIVERSI' in n: return 'UNI'
-    if c in ('SSA', 'HIN', 'CIJ') or 'SECRETARIA DE SALUD' in n or 'SECRETARÍA DE SALUD' in n: return 'SSA'
-    if c == 'SME' or 'ESTATAL' in n: return 'EST'
-    if c == 'SMM' or 'MUNICIPAL' in n: return 'MUN'
-    return 'OTR'
+def ti(s, mx):
+    o = []
+    for p in s.replace('\t', ' ').strip().split():
+        m = p.lower()
+        o.append(m if m == 's/n' or o and m in ('de', 'del', 'la', 'las', 'los', 'el', 'y', 'e', 'en', 'con', 'para', 'a') else p if re.fullmatch(r'[IVX]+|IMSS|ISSSTE|UNEME|UMF|HGZ|HGR|SSA|S\.?A\.?|C\.?V\.?|NO\.?', p) else m[:1].upper() + m[1:])
+    r = ' '.join(o); return r[:mx].strip() if len(r) > mx else r
 
 
-def clase(tip, nom, nv, hosp):
-    t = (tip + ' ' + nom).upper()
-    if 'PSIQUI' in t: return 'P'
-    if hosp:
-        if 'INTEGRAL' in t or 'COMUNITARI' in t: return 'I'
-        if re.search('ESPECIALIDADES|INSTITUTO NACIONAL|ALTA ESPECIALIDAD|ESPECIALIZADO', t): return 'E'
-        return 'H'
-    if re.search('UNEME|ESPECIALIDADES', t): return 'U'
-    return 'C'
+def tel(s):
+    d = re.sub(r'\D', '', s)[-10:]; return '' if len(d) < 7 or len(set(d)) < 3 else d
 
 
 def salud(x, s):
     from python_calamine import CalamineWorkbook
-    R = CalamineWorkbook.from_path(x).get_sheet_by_index(0).to_python(); H = {str(c).strip(): i for i, c in enumerate(R[0])}; L = []; ci = collections.Counter(); nom = {}
+    R = CalamineWorkbook.from_path(x).get_sheet_by_index(0).to_python(); H = {str(c).strip(): i for i, c in enumerate(R[0])}; L = []; ci = collections.Counter()
     for r in R[1:]:
-        def g(k): return str(r[H[k]] if r[H[k]] is not None else '').strip()
-        if g('ESTATUS DE OPERACION') != 'EN OPERACION': continue
-        ty = g('NOMBRE TIPO ESTABLECIMIENTO').upper(); tp = g('NOMBRE DE TIPOLOGIA').upper()
-        if 'APOYO' in ty or re.search('MÓVIL|MOVIL|OFICINAS|ALMAC|LABORATOR|BRIGADA', tp): continue
+        def g(k):
+            v = r[H[k]]; return '' if v is None else str(int(v)) if isinstance(v, float) and v.is_integer() else str(v).strip()
+        if g('ESTATUS DE OPERACION') and not g('ESTATUS DE OPERACION').upper().startswith('EN OPERACI'): continue
         try: la, lo = float(r[H['LATITUD']]), float(r[H['LONGITUD']])
         except ValueError: continue
-        if not (14 < la < 33 and -119 < lo < -86): continue
-        k = inst(g('CLAVE DE LA INSTITUCION'), g('NOMBRE DE LA INSTITUCION')); ci[k] += 1; nom.setdefault((g('CLAVE DE LA INSTITUCION'), k), g('NOMBRE DE LA INSTITUCION'))
-        n = g('NOMBRE COMERCIAL') if g('NOMBRE COMERCIAL') and k == 'SMP' else g('NOMBRE DE LA UNIDAD'); n = re.sub(r'^H\. ?B\. ?C\.?', 'Hospital Básico Comunitario', tit(n))
-        nv = {'PRIMER NIVEL': '1', 'SEGUNDO NIVEL': '2', 'TERCER NIVEL': '3'}.get(g('NIVEL ATENCION'), ''); ho = 'HOSPITALIZ' in ty
-        ne = g('NUMERO EXTERIOR'); d = tit(g('VIALIDAD')); d = d + (' ' + tit(ne) if re.search(r'\d', ne) else '') if d else ''
-        col = tit(g('ASENTAMIENTO')); cp = re.sub(r'\.0$', '', g('CODIGO POSTAL')).zfill(5); t = ''
-        for q in ('TELEFONO 1 DEL ESTABLECIMIENTO', 'TELEFONO 2 DEL ESTABLECIMIENTO'):
-            u = re.sub(r'\D', '', re.sub(r'\.0$', '', g(q)))
-            if len(u) == 10 and len(set(u)) > 2:
-                e = re.sub(r'\D', '', re.sub(r'\.0$', '', g('EXTENSION TELEFONICA 1 DEL ESTABLECIMIENTO'))); t = u + (' ext. ' + e if '1' in q and e and len(e) < 7 and int(e) else ''); break
-        ent = re.sub(r'\.0$', '', g('CLAVE DE LA ENTIDAD')).zfill(2)
-        L.append((round(la * 1e5), round(lo * 1e5), '\t'.join([clase(tp, n, nv, ho), n, INST[k], nv, str(round(la * 1e5)), str(round(lo * 1e5)), d[:46], (col[:30] + (', CP ' + cp if cp != '00000' else ''))[:44], t, g('CLUES'), k, ent, tit(g('MUNICIPIO'))])))
-    L.sort(); gz(s, [a[2] for a in L]); print(ci); print(sorted((k[1], k[0], v) for k, v in nom.items()))
+        if la < 14 or la > 33.5 or lo > -86 or lo < -119: continue
+        t, te, co = g('NOMBRE DE TIPOLOGIA').upper(), g('NOMBRE TIPO ESTABLECIMIENTO').upper(), g('NOMBRE COMERCIAL'); no = (g('NOMBRE DE LA UNIDAD') if len(co) < 4 else co).upper(); nv = g('CLAVE NIVEL ATENCION')
+        if 'APOYO' in te or 'ASISTENCIA SOCIAL' in te or re.search('MÓVIL|MOVIL|ALMACEN|OFICINA|LABORATORIO', t): continue
+        h = 'HOSPITALIZACI' in te
+        c = 'P' if 'PSIQUI' in t else 'I' if 'INTEGRAL' in t or 'CON HOSPITALIZACI' in t or 'COMUNITARIO' in no and h else 'E' if h and ('ESPECIALIZAD' in t or re.search('INSTITUTO NACIONAL|ESPECIALIDADES|CARDIO|ONCOL|ORTOPED|NIÑO|INFANTIL|PEDI[AÁ]TR|MUJER|MATERN|PERINAT', no)) else 'H' if h else 'U' if 'ESPECIALIDADES' in t or 'UNEME' in t or nv in '23' and nv else 'C'
+        u, ex = tel(g('TELEFONO 1 DEL ESTABLECIMIENTO')), g('EXTENSION TELEFONICA 1 DEL ESTABLECIMIENTO'); u = (u + (' ext. ' + ex if re.fullmatch(r'\d{1,6}', ex) else '')) if u else tel(g('TELEFONO 2 DEL ESTABLECIMIENTO'))
+        k = g('CLAVE DE LA INSTITUCION'); n = g('NUMERO EXTERIOR'); q = CLA.get(k, k if k in CLS else 'OTR'); ci[q] += 1; cp = g('CODIGO POSTAL'); a, b = math.floor(la * 1e5 + .5), math.floor(lo * 1e5 + .5)
+        L.append((a, b, '\t'.join([c, ti(no, 70), INST.get(k) or ti(g('NOMBRE DE LA INSTITUCION'), 28), nv if nv in ('1', '2', '3') else '', str(a), str(b), ti(g('VIALIDAD') + (' ' + n if re.search(r'\d', n) else ' s/n'), 46), ti(g('ASENTAMIENTO'), 34) + (', CP ' + cp if cp else ''), u, g('CLUES'), q, g('CLAVE DE LA ENTIDAD').zfill(2), ti(g('MUNICIPIO'), 40)])))
+    L.sort(); gz(s, [a[2] for a in L]); print(dict(ci))
 
 
 def buscador(g, car, s):
