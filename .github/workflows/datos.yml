@@ -63,7 +63,7 @@ jobs:
           done
           if [ $(ls todo | wc -l) -gt 32 ]; then python3 programas/nacional.py emergencia todo sal/emergencia.tsv.gz; python3 programas/catalogo.py ficha fichas $ED sal/emergencia.tsv.gz; fi; rm -r todo
       - if: always()
-        run: ls -la sal; for f in sal/*; do gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY || (sleep 20; gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY); done
+        run: ls -la sal; for f in $(ls -d sal/* 2>/dev/null); do gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY || (sleep 20; gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY); done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: fichas-nacional, path: fichas, if-no-files-found: ignore }
@@ -82,7 +82,7 @@ jobs:
           for e in $(echo '${{ needs.plan.outputs.ent }}' | tr -d '[],"'); do python3 programas/caminos.py $G sal/caminos_$e.bin --entidad e.json $e | tail -1 | cut -c1-120; python3 programas/catalogo.py ficha fichas $ED sal/caminos_$e.bin; done
           python3 programas/caminos.py $G sal/caminos_mx.bin --principal | tail -1 | cut -c1-120; python3 programas/nacional.py via $G sal/via.tsv.gz; python3 programas/catalogo.py ficha fichas $ED sal/caminos_mx.bin sal/via.tsv.gz
       - if: always()
-        run: ls -la sal; for f in sal/*; do gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY || (sleep 20; gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY); done
+        run: ls -la sal; for f in $(ls -d sal/* 2>/dev/null); do gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY || (sleep 20; gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY); done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: fichas-caminos, path: fichas, if-no-files-found: ignore }
@@ -116,7 +116,7 @@ jobs:
           programas/baja.sh "$B/DownloadFile.do?file=$F&res=15&entidad=$CVE" c.zip; unzip -p c.zip '*.tif' > m.tif; rm c.zip
           python3 programas/relieve.py $CVE programas/estados.json sal/elevacion15_$CVE.pmtiles 15 m.tif | tail -1; python3 programas/catalogo.py ficha fichas "CEM 4.0" sal/elevacion15_$CVE.pmtiles
       - if: always()
-        run: ls -la sal; for f in sal/*; do for i in 1 2 3; do gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY && break; sleep 30; done; done
+        run: ls -la sal; for f in $(ls -d sal/* 2>/dev/null); do for i in 1 2 3; do gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY && break; sleep 30; done; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'fichas-${{ matrix.e }}', path: fichas, if-no-files-found: ignore }

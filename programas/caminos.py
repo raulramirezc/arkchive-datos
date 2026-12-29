@@ -66,7 +66,10 @@ def main(src, dst, x0=-100.75, x1=-96.65, y0=17.75, y1=21.45, zona=None, princip
     ids, U, V, G, Vel, Tip, Ban, Nom, Len = [], [], [], [], [], [], [], [], []; txt = {'': 0}
     q = '''select ID_RED,UNION_INI,UNION_FIN,geom,TIPO_VIAL,NOMBRE,CODIGO,COND_PAV,PEAJE,ADMINISTRA,CIRCULA,VELOCIDAD,LONGITUD,ESTATUS,CONDICION from red_vial
            where fid in (select id from rtree_red_vial_geom where minx<? and maxx>? and miny<? and maxy>?)'''
-    if principal: q += " and (TIPO_VIAL in ('Carretera','Enlace') or cast(ESCALA_VIS as int)<=%d)" % PRINC
+    if principal:      # carreteras y vías mayores, más las calles que las unen dentro de las ciudades (troncal.py)
+        from troncal import troncal
+        c.execute('create temp table tr(id text primary key)'); c.executemany('insert or ignore into tr values (?)', ((str(i),) for i in troncal(src)))
+        q += " and (TIPO_VIAL in ('Carretera','Enlace') or cast(ESCALA_VIS as int)<=%d or cast(ID_RED as text) in (select id from tr))" % PRINC
     for i, u, v, g, t, n, cod, pav, pe, ad, ci, ve, lo, es, co in c.execute(q, (x1, x0, y1, y0)):
         if ci == 'N/A' or es != 'Habilitado' or co == 'En construcción - cerrado': continue
         if zona is not None and not zona(linea(g)): continue
