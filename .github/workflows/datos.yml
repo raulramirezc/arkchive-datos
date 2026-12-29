@@ -1,0 +1,112 @@
+name: Datos
+on:
+  workflow_dispatch:
+    inputs:
+      que: { description: 'Qué arma: chicos caminos denue osm relieve15 relieve30 mapa', default: 'chicos caminos denue osm relieve15 relieve30 mapa' }
+      ent: { description: 'Entidades (claves separadas por espacio) o todas', default: 'todas' }
+  schedule:
+    - cron: '17 8 21 * *'      # día 21 de cada mes: lo que cambia seguido
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  RNC: https://www.inegi.org.mx/contenidos/productos/prod_serv/contenidos/espanol/bvinegi/productos/geografia/caminos/2026/794551207567_gpk.zip
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { que: '${{ steps.p.outputs.que }}', ent: '${{ steps.p.outputs.ent }}' }
+    steps:
+      - id: p
+        env: { Q: "${{ inputs.que || 'chicos denue osm mapa' }}", E: "${{ inputs.ent || 'todas' }}" }
+        run: |
+          if [ "$E" = todas ]; then E=$(seq -w 1 32 | tr '\n' ' '); fi
+          echo "que= $Q " >> $GITHUB_OUTPUT
+          echo "ent=$(python3 -c 'import sys,json;print(json.dumps(sys.argv[1].split()))' "$E")" >> $GITHUB_OUTPUT
+          gh release view datos -R $GITHUB_REPOSITORY >/dev/null 2>&1 || gh release create datos -R $GITHUB_REPOSITORY -t "Datos" -n "Paquetes que baja ARKCHIVE. El catálogo está en catalogo.json." --latest=false
+  nacional:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pip install -q numpy scipy shapely python-calamine osmium
+          sudo apt-get -qq install -y osmium-tool >/dev/null
+          mkdir -p sal fichas
+      - name: Catálogos chicos
+        if: contains(needs.plan.outputs.que, ' chicos ')
+        run: |
+          B=https://gobi.salud.gob.mx; M=$(curl -sSL --retry 4 $B/Bases_Clues.html | grep -o 'ESTABLECIMIENTO_SALUD_20[0-9]*' | sort -u | tail -4 | sort -r)
+          for m in $M; do if curl -fsSL --retry 3 -o clues.xlsx "$B/historico_clues/$m.xlsx"; then break; fi; done
+          python3 programas/nacional.py salud clues.xlsx sal/salud.tsv.gz
+          curl -fsSL --retry 4 -o p.xml https://publicacionexterna.azurewebsites.net/publicaciones/places; curl -fsSL --retry 4 -o q.xml https://publicacionexterna.azurewebsites.net/publicaciones/prices
+          python3 programas/nacional.py gas p.xml q.xml sal/gas.tsv.gz
+          python3 programas/catalogo.py ficha fichas "${m: -6:4}-${m: -2}" sal/salud.tsv.gz; python3 programas/catalogo.py ficha fichas "$(date +%F)" sal/gas.tsv.gz
+      - name: Agua y refugios (OpenStreetMap)
+        if: contains(needs.plan.outputs.que, ' osm ')
+        run: |
+          curl -fsSL --retry 5 -o mx.pbf https://download.geofabrik.de/north-america/mexico-latest.osm.pbf; ls -la mx.pbf
+          osmium tags-filter mx.pbf nwr/natural=spring,hot_spring nwr/amenity=drinking_water,water_point,shelter nwr/man_made=water_tap,water_well,water_tank,storage_tank,reservoir_covered,water_tower,water_works nwr/landuse=reservoir nwr/water=reservoir,pond,cenote nwr/waterway=dam,waterfall nwr/social_facility=shelter nwr/emergency=assembly_point,disaster_help_point nwr/tourism=alpine_hut,wilderness_hut -o f.pbf -O
+          python3 programas/osm.py f.pbf sal/agua.tsv.gz sal/refugios.tsv.gz; python3 programas/catalogo.py ficha fichas "$(date +%F)" sal/agua.tsv.gz sal/refugios.tsv.gz; rm mx.pbf
+      - name: DENUE por entidad
+        if: contains(needs.plan.outputs.que, ' denue ')
+        run: |
+          for e in $(echo '${{ needs.plan.outputs.ent }}' | tr -d '[],"'); do
+            mkdir -p d; for p in $([ $e = 15 ] && echo 15_1 15_2 || echo $e); do curl -fsSL --retry 5 -o d/denue_$p.zip https://www.inegi.org.mx/contenidos/masiva/denue/denue_${p}_csv.zip; done
+            ED=$(curl -sSI https://www.inegi.org.mx/contenidos/masiva/denue/denue_$([ $e = 15 ] && echo 15_1 || echo $e)_csv.zip | tr -d '\r' | sed -n 's/^[Ll]ast-[Mm]odified: //p'); ED=$(date -d "$ED" +%Y-%m)
+            python3 programas/lugares.py d sal/calles_$e.tsv.gz sal/sitios_$e.tsv.gz; python3 programas/catalogo.py ficha fichas $ED sal/calles_$e.tsv.gz sal/sitios_$e.tsv.gz; mkdir -p todo; mv d/*.zip todo/; rm -r d
+          done
+          if [ $(ls todo | wc -l) -gt 32 ]; then python3 programas/nacional.py emergencia todo sal/emergencia.tsv.gz; python3 programas/catalogo.py ficha fichas $ED sal/emergencia.tsv.gz; fi; rm -r todo
+      - name: Red Nacional de Caminos
+        if: contains(needs.plan.outputs.que, ' caminos ')
+        run: |
+          curl -fsSL --retry 5 -C - -o r.zip "$RNC" && unzip -qo r.zip '*.gpkg' -d r && rm r.zip; G=$(find r -name '*.gpkg' | head -1); ED=$(basename $G | grep -o '20[0-9]*'); curl -fsSL --retry 5 -o e.json https://gaia.inegi.org.mx/wscatgeo/v2/geo/mgee/
+          for e in $(echo '${{ needs.plan.outputs.ent }}' | tr -d '[],"'); do python3 programas/caminos.py $G sal/caminos_$e.bin --entidad e.json $e | tail -1 | cut -c1-120; python3 programas/catalogo.py ficha fichas $ED sal/caminos_$e.bin; done
+          python3 programas/caminos.py $G sal/caminos_mx.bin --principal | tail -1 | cut -c1-120; python3 programas/nacional.py via $G sal/via.tsv.gz; python3 programas/catalogo.py ficha fichas $ED sal/caminos_mx.bin sal/via.tsv.gz
+      - run: ls -la sal; for f in sal/*; do gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY || (sleep 20; gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY); done
+      - uses: actions/upload-artifact@v4
+        with: { name: fichas-nacional, path: fichas, if-no-files-found: ignore }
+  entidad:
+    needs: plan
+    if: contains(needs.plan.outputs.que, 'relieve') || contains(needs.plan.outputs.que, ' mapa ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy: { fail-fast: false, max-parallel: 8, matrix: { e: '${{ fromJSON(needs.plan.outputs.ent) }}' } }
+    env: { CVE: '${{ matrix.e }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q numpy rasterio opencv-python-headless shapely pillow pmtiles; mkdir -p sal fichas
+      - name: Mapa base
+        if: contains(needs.plan.outputs.que, ' mapa ')
+        run: |
+          curl -fsSL --retry 4 https://github.com/protomaps/go-pmtiles/releases/download/v1.28.0/go-pmtiles_1.28.0_Linux_x86_64.tar.gz | tar xz pmtiles
+          python3 - <<'P'
+          import json,os,shapely.geometry as G
+          e=next(e for e in json.load(open('programas/estados.json')) if e['c']==os.environ['CVE']);json.dump({'type':'Feature','properties':{},'geometry':G.mapping(G.MultiPolygon([G.Polygon(p) for p in e['g']]).buffer(.04).simplify(.01))},open('z.geojson','w'))
+          P
+          for d in 1 2 3 4 5; do D=$(date -u -d "-$d day" +%Y%m%d); if ./pmtiles extract https://build.protomaps.com/$D.pmtiles sal/mapa_$CVE.pmtiles --region=z.geojson --maxzoom=15 --download-threads=6; then break; fi; done
+          python3 programas/catalogo.py ficha fichas "${D:0:4}-${D:4:2}-${D:6:2}" sal/mapa_$CVE.pmtiles
+      - name: Relieve de 30 m
+        if: contains(needs.plan.outputs.que, ' relieve30 ')
+        run: python3 programas/relieve.py $CVE programas/estados.json sal/elevacion30_$CVE.pmtiles 30 | tail -1; python3 programas/catalogo.py ficha fichas GLO-30 sal/elevacion30_$CVE.pmtiles
+      - name: Relieve de 15 m
+        if: contains(needs.plan.outputs.que, ' relieve15 ')
+        run: |
+          B=https://www.inegi.org.mx/app/geo2/elevacionesmex; F=$(curl -fsSL --retry 5 "$B/api/archivo?version=2&opcion=15&clave=$CVE" | python3 -c 'import json,sys;print(json.load(sys.stdin)[0]["nom_archivo"])')
+          curl -fsSL --retry 5 -o c.zip "$B/DownloadFile.do?file=$F&res=15&entidad=$CVE"; unzip -qo c.zip '*.tif' -d c; rm c.zip
+          python3 programas/relieve.py $CVE programas/estados.json sal/elevacion15_$CVE.pmtiles 15 "$(find c -name '*.tif' | head -1)" | tail -1; python3 programas/catalogo.py ficha fichas "CEM 4.0" sal/elevacion15_$CVE.pmtiles
+      - run: ls -la sal; for f in sal/*; do for i in 1 2 3; do gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY && break; sleep 30; done; done
+      - uses: actions/upload-artifact@v4
+        with: { name: 'fichas-${{ matrix.e }}', path: fichas, if-no-files-found: ignore }
+  catalogo:
+    needs: [nacional, entidad]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: fichas }
+      - run: |
+          gh release download datos -p catalogo.json -O antes.json -R $GITHUB_REPOSITORY || true
+          python3 programas/catalogo.py junta fichas catalogo.json antes.json
+          gh release upload datos catalogo.json --clobber -R $GITHUB_REPOSITORY
