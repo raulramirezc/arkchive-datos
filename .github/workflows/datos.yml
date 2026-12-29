@@ -2,7 +2,7 @@ name: Datos
 on:
   workflow_dispatch:
     inputs:
-      que: { description: 'Qué arma: chicos caminos denue osm relieve15 relieve30 mapa', default: 'chicos caminos denue osm relieve15 relieve30 mapa' }
+      que: { description: 'Qué arma: chicos caminos denue osm riesgo relieve15 relieve30 mapa', default: 'chicos caminos denue osm riesgo relieve15 relieve30 mapa' }
       ent: { description: 'Entidades (claves separadas por espacio) o todas', default: 'todas' }
   schedule:
     - cron: '17 8 21 * *'      # día 21 de cada mes: lo que cambia seguido
@@ -47,25 +47,45 @@ jobs:
         run: |
           curl -fsSL --retry 5 -o mx.pbf https://download.geofabrik.de/north-america/mexico-latest.osm.pbf; ls -la mx.pbf
           osmium tags-filter mx.pbf nwr/natural=spring,hot_spring nwr/amenity=drinking_water,water_point,shelter nwr/man_made=water_tap,water_well,water_tank,storage_tank,reservoir_covered,water_tower,water_works nwr/landuse=reservoir nwr/water=reservoir,pond,cenote nwr/waterway=dam,waterfall nwr/social_facility=shelter nwr/emergency=assembly_point,disaster_help_point nwr/tourism=alpine_hut,wilderness_hut -o f.pbf -O
-          python3 programas/osm.py f.pbf sal/agua.tsv.gz sal/refugios.tsv.gz; python3 programas/catalogo.py ficha fichas "$(date +%F)" sal/agua.tsv.gz sal/refugios.tsv.gz; rm mx.pbf
+          python3 programas/osm.py f.pbf sal/agua.tsv.gz sal/refugios.tsv.gz
+          if python3 programas/riesgo.py agua agua_c.tsv ref_c.tsv; then python3 programas/riesgo.py junta sal/agua.tsv.gz agua_c.tsv; python3 programas/riesgo.py junta sal/refugios.tsv.gz ref_c.tsv; fi
+          python3 programas/catalogo.py ficha fichas "$(date +%F)" sal/agua.tsv.gz sal/refugios.tsv.gz; rm mx.pbf
+      - name: Zonas de riesgo (Atlas Nacional de Riesgos)
+        if: contains(needs.plan.outputs.que, ' riesgo ')
+        run: python3 programas/riesgo.py sal/riesgo.json.gz; python3 programas/catalogo.py ficha fichas "$(date +%Y-%m)" sal/riesgo.json.gz
       - name: DENUE por entidad
         if: contains(needs.plan.outputs.que, ' denue ')
         run: |
           for e in $(echo '${{ needs.plan.outputs.ent }}' | tr -d '[],"'); do
-            mkdir -p d; for p in $([ $e = 15 ] && echo 15_1 15_2 || echo $e); do curl -fsSL --retry 5 -o d/denue_$p.zip https://www.inegi.org.mx/contenidos/masiva/denue/denue_${p}_csv.zip; done
+            mkdir -p d; for p in $([ $e = 15 ] && echo 15_1 15_2 || echo $e); do programas/baja.sh https://www.inegi.org.mx/contenidos/masiva/denue/denue_${p}_csv.zip d/denue_$p.zip; done
             ED=$(curl -sSI https://www.inegi.org.mx/contenidos/masiva/denue/denue_$([ $e = 15 ] && echo 15_1 || echo $e)_csv.zip | tr -d '\r' | sed -n 's/^[Ll]ast-[Mm]odified: //p'); ED=$(date -d "$ED" +%Y-%m)
             python3 programas/lugares.py d sal/calles_$e.tsv.gz sal/sitios_$e.tsv.gz; python3 programas/catalogo.py ficha fichas $ED sal/calles_$e.tsv.gz sal/sitios_$e.tsv.gz; mkdir -p todo; mv d/*.zip todo/; rm -r d
           done
           if [ $(ls todo | wc -l) -gt 32 ]; then python3 programas/nacional.py emergencia todo sal/emergencia.tsv.gz; python3 programas/catalogo.py ficha fichas $ED sal/emergencia.tsv.gz; fi; rm -r todo
+      - if: always()
+        run: ls -la sal; for f in sal/*; do gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY || (sleep 20; gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY); done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: fichas-nacional, path: fichas, if-no-files-found: ignore }
+  caminos:
+    needs: plan
+    if: contains(needs.plan.outputs.que, ' caminos ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q numpy scipy shapely; mkdir -p sal fichas
       - name: Red Nacional de Caminos
         if: contains(needs.plan.outputs.que, ' caminos ')
         run: |
-          curl -fsSL --retry 5 -C - -o r.zip "$RNC" && unzip -qo r.zip '*.gpkg' -d r && rm r.zip; G=$(find r -name '*.gpkg' | head -1); ED=$(basename $G | grep -o '20[0-9]*'); curl -fsSL --retry 5 -o e.json https://gaia.inegi.org.mx/wscatgeo/v2/geo/mgee/
+          programas/baja.sh "$RNC" r.zip && unzip -qo r.zip '*.gpkg' -d r && rm r.zip; G=$(find r -name '*.gpkg' | head -1); ED=$(basename $G | grep -o '20[0-9]*'); curl -fsSL --retry 5 -o e.json https://gaia.inegi.org.mx/wscatgeo/v2/geo/mgee/
           for e in $(echo '${{ needs.plan.outputs.ent }}' | tr -d '[],"'); do python3 programas/caminos.py $G sal/caminos_$e.bin --entidad e.json $e | tail -1 | cut -c1-120; python3 programas/catalogo.py ficha fichas $ED sal/caminos_$e.bin; done
           python3 programas/caminos.py $G sal/caminos_mx.bin --principal | tail -1 | cut -c1-120; python3 programas/nacional.py via $G sal/via.tsv.gz; python3 programas/catalogo.py ficha fichas $ED sal/caminos_mx.bin sal/via.tsv.gz
-      - run: ls -la sal; for f in sal/*; do gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY || (sleep 20; gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY); done
+      - if: always()
+        run: ls -la sal; for f in sal/*; do gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY || (sleep 20; gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY); done
       - uses: actions/upload-artifact@v4
-        with: { name: fichas-nacional, path: fichas, if-no-files-found: ignore }
+        if: always()
+        with: { name: fichas-caminos, path: fichas, if-no-files-found: ignore }
   entidad:
     needs: plan
     if: contains(needs.plan.outputs.que, 'relieve') || contains(needs.plan.outputs.que, ' mapa ')
@@ -93,13 +113,15 @@ jobs:
         if: contains(needs.plan.outputs.que, ' relieve15 ')
         run: |
           B=https://www.inegi.org.mx/app/geo2/elevacionesmex; F=$(curl -fsSL --retry 5 "$B/api/archivo?version=2&opcion=15&clave=$CVE" | python3 -c 'import json,sys;print(json.load(sys.stdin)[0]["nom_archivo"])')
-          curl -fsSL --retry 5 -o c.zip "$B/DownloadFile.do?file=$F&res=15&entidad=$CVE"; unzip -p c.zip '*.tif' > m.tif; rm c.zip
+          programas/baja.sh "$B/DownloadFile.do?file=$F&res=15&entidad=$CVE" c.zip; unzip -p c.zip '*.tif' > m.tif; rm c.zip
           python3 programas/relieve.py $CVE programas/estados.json sal/elevacion15_$CVE.pmtiles 15 m.tif | tail -1; python3 programas/catalogo.py ficha fichas "CEM 4.0" sal/elevacion15_$CVE.pmtiles
-      - run: ls -la sal; for f in sal/*; do for i in 1 2 3; do gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY && break; sleep 30; done; done
+      - if: always()
+        run: ls -la sal; for f in sal/*; do for i in 1 2 3; do gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY && break; sleep 30; done; done
       - uses: actions/upload-artifact@v4
+        if: always()
         with: { name: 'fichas-${{ matrix.e }}', path: fichas, if-no-files-found: ignore }
   catalogo:
-    needs: [nacional, entidad]
+    needs: [nacional, caminos, entidad]
     if: always()
     runs-on: ubuntu-latest
     steps:
