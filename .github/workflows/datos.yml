@@ -93,8 +93,8 @@ jobs:
         if: contains(needs.plan.outputs.que, ' relieve15 ')
         run: |
           B=https://www.inegi.org.mx/app/geo2/elevacionesmex; F=$(curl -fsSL --retry 5 "$B/api/archivo?version=2&opcion=15&clave=$CVE" | python3 -c 'import json,sys;print(json.load(sys.stdin)[0]["nom_archivo"])')
-          curl -fsSL --retry 5 -o c.zip "$B/DownloadFile.do?file=$F&res=15&entidad=$CVE"; unzip -qo c.zip '*.tif' -d c; rm c.zip
-          python3 programas/relieve.py $CVE programas/estados.json sal/elevacion15_$CVE.pmtiles 15 "$(find c -name '*.tif' | head -1)" | tail -1; python3 programas/catalogo.py ficha fichas "CEM 4.0" sal/elevacion15_$CVE.pmtiles
+          curl -fsSL --retry 5 -o c.zip "$B/DownloadFile.do?file=$F&res=15&entidad=$CVE"; unzip -p c.zip '*.tif' > m.tif; rm c.zip
+          python3 programas/relieve.py $CVE programas/estados.json sal/elevacion15_$CVE.pmtiles 15 m.tif | tail -1; python3 programas/catalogo.py ficha fichas "CEM 4.0" sal/elevacion15_$CVE.pmtiles
       - run: ls -la sal; for f in sal/*; do for i in 1 2 3; do gh release upload datos "$f" --clobber -R $GITHUB_REPOSITORY && break; sleep 30; done; done
       - uses: actions/upload-artifact@v4
         with: { name: 'fichas-${{ matrix.e }}', path: fichas, if-no-files-found: ignore }
