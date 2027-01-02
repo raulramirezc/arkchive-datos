@@ -55,7 +55,7 @@ jobs:
         run: python3 programas/riesgo.py sal/riesgo.json.gz; python3 programas/catalogo.py ficha fichas "$(date +%Y-%m)" sal/riesgo.json.gz
       - name: Índice de capas del Atlas
         if: contains(needs.plan.outputs.que, ' capas ')
-        run: python3 programas/riesgo.py ver H69 H5 H23 H32 H40 H56 H62 H111 H52 G374 G382 G386 G2 G315 G316 G318 G320 G323 G330 G331 G333 G338 G90 G69 G72 G74 G76 G100 G111 G113 G106 G109 G140 G142 G152 G155 G156 G163 G164 G202 G204 G211 G214 G216 G218 G221 G229 G345 G347 G349 G352 G355 G358 G360 G364 G368 G371 G510 X17
+        run: python3 programas/riesgo.py ver G374 G382 G386 G2 G315 G316 G318 G320 G323 G330 G331 G333 G338 G90 G69 G72 G74 G76 G100 G111 G113 G106 G109 G140 G142 G152 G155 G156 G163 G164 G202 G204 G211 G214 G216 G218 G221 G229 G345 G347 G349 G352 G355 G358 G360 G364 G368 G371 G510 X17
       - name: DENUE por entidad
         if: contains(needs.plan.outputs.que, ' denue ')
         run: |

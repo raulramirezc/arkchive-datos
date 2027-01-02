@@ -13,7 +13,7 @@ def pide(u, **q):
     for i in range(5):
         try:
             r = json.loads(urllib.request.urlopen(urllib.request.Request(u + '/query', d, {'User-Agent': 'arkchive-datos'}), timeout=180).read())
-            if 'error' in r: raise OSError(r['error'])
+            if 'error' in r: raise (ValueError if r['error'].get('code') == 400 else OSError)(r['error'])
             return r
         except Exception as e:
             if i == 4: raise
@@ -69,7 +69,12 @@ def linea(k, n, m, *c): return '\t'.join([k, n, str(round(m['y'] * 1e5)), str(ro
 if __name__ == '__main__':
     if sys.argv[1] == 'ver':
         for u in sys.argv[2:]:
-            u = {'G': G, 'H': H, 'X': X}[u[0]] + u[1:]; r = pide(u, resultRecordCount=1, returnGeometry='false', outFields='*'); print(u.split('/')[-1], pide(u, returnCountOnly='true'), r.get('geometryType'), json.dumps((r.get('features') or [{}])[0].get('attributes'), ensure_ascii=False)[:420])
+            u = {'G': G, 'H': H, 'X': X}[u[0]] + u[1:]; 
+            try: n = (pide(u, returnCountOnly='true') or {}).get('count')
+            except Exception as e: print(u.split('/')[-1], 'sin respuesta', e, flush=True); continue
+            try: r = pide(u, returnGeometry='false', outFields='*', objectIds=str((pide(u, returnIdsOnly='true').get('objectIds') or [1])[0]), where='')
+            except Exception as e: r = {}
+            print(u.split('/')[-1], n, json.dumps((r.get('features') or [{}])[0].get('attributes'), ensure_ascii=False)[:330], flush=True)
     elif sys.argv[1] == 'capas':      # índice completo del Atlas: servicio, número, grupo, nombre, tipo y cuántos elementos
         def lee(u):
             for i in range(4):
