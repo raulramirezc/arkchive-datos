@@ -2,7 +2,7 @@ name: Datos
 on:
   workflow_dispatch:
     inputs:
-      que: { description: 'Qué arma: chicos caminos denue osm riesgo relieve15 relieve30 mapa', default: 'chicos caminos denue osm riesgo relieve15 relieve30 mapa' }
+      que: { description: 'Qué arma: chicos caminos denue osm riesgo capas relieve15 relieve30 mapa', default: 'chicos caminos denue osm riesgo relieve15 relieve30 mapa' }
       ent: { description: 'Entidades (claves separadas por espacio) o todas', default: 'todas' }
   schedule:
     - cron: '17 8 21 * *'      # día 21 de cada mes: lo que cambia seguido
@@ -53,6 +53,9 @@ jobs:
       - name: Zonas de riesgo (Atlas Nacional de Riesgos)
         if: contains(needs.plan.outputs.que, ' riesgo ')
         run: python3 programas/riesgo.py sal/riesgo.json.gz; python3 programas/catalogo.py ficha fichas "$(date +%Y-%m)" sal/riesgo.json.gz
+      - name: Índice de capas del Atlas
+        if: contains(needs.plan.outputs.que, ' capas ')
+        run: python3 programas/riesgo.py capas
       - name: DENUE por entidad
         if: contains(needs.plan.outputs.que, ' denue ')
         run: |

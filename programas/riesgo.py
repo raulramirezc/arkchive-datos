@@ -70,6 +70,19 @@ if __name__ == '__main__':
     if sys.argv[1] == 'ver':
         for u in sys.argv[2:]:
             u = {'G': G, 'H': H, 'X': X}[u[0]] + u[1:]; r = pide(u, resultRecordCount=1, returnGeometry='false', outFields='*'); print(u.split('/')[-1], pide(u, returnCountOnly='true'), r.get('geometryType'), json.dumps((r.get('features') or [{}])[0].get('attributes'), ensure_ascii=False)[:420])
+    elif sys.argv[1] == 'capas':      # índice completo del Atlas: servicio, número, grupo, nombre, tipo y cuántos elementos
+        def lee(u):
+            for i in range(4):
+                try: return json.loads(urllib.request.urlopen(urllib.request.Request(u + '?f=json', headers={'User-Agent': 'arkchive-datos'}), timeout=90).read())
+                except Exception as e: time.sleep(3 * 2 ** i)
+            return {}
+        for sv in lee(B.rstrip('/')).get('services', []):
+            L = lee(B.replace('ANR/', '') + sv['name'] + '/MapServer').get('layers', []); N = {l['id']: l for l in L}
+            for l in L:
+                if l.get('subLayerIds'): continue
+                r, q = [], l
+                while q.get('parentLayerId', -1) in N: q = N[q['parentLayerId']]; r.insert(0, q['name'])
+                print('\t'.join([sv['name'].split('/')[-1], str(l['id']), ' > '.join(r), l['name'], str(l.get('type', '')), str(l.get('geometryType', '')).replace('esriGeometry', '')]), flush=True)
     elif sys.argv[1].endswith('.gz'):
         S = []; N5 = {'MUY BAJO': 1, 'BAJO': 2, 'MEDIO': 3, 'ALTO': 4, 'MUY ALTO': 5}
         for f in todo(H + '52', .006, 'NOM_MUN,PELIGRO_IN'): pon(S, f, 'I', N5.get(str(f['attributes']['PELIGRO_IN']).strip().upper(), 0), f['attributes']['NOM_MUN'], 2e-5)
