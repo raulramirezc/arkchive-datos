@@ -94,7 +94,9 @@ if __name__ == '__main__':
         # un dígito por peligro en cada municipio, en este orden: inundación, ciclón, sequía, tormenta eléctrica, granizo, nevada, frío, calor, tornado, hundimiento (0 sin dato)
         M = {}
         def munis(i, n, cl, va, si=0):
-            try: F = pide(H + n if n != 'h' else G + '374', returnGeometry='false', outFields=cl + ',' + va)['features']
+            try:
+                u = H + n if n != 'h' else G + '374'; ids = sorted(pide(u, returnIdsOnly='true').get('objectIds') or []); F = []
+                for k in range(0, len(ids), 400): F += pide(u, where='', objectIds=','.join(map(str, ids[k:k + 400])), returnGeometry='false', outFields=cl + ',' + va)['features']
             except Exception as e: print('municipios', n, e); return
             for f in F:
                 a = f['attributes']; c = str(a[cl] or '').strip().zfill(5); v = a[va]; g = (4 if n == 'h' or float(v or 0) > 0 else 1) if si else N5.get(str(v).strip().upper(), 0); M.setdefault(c, ['0'] * 10)[i] = str(g)
