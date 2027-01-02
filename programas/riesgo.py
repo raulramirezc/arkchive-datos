@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Zonas de riesgo, puntos de inundación, pozos y plantas potabilizadoras del Atlas Nacional de Riesgos (CENAPRED), por su servicio público de mapas.
 Uso: python3 riesgo.py riesgo.json.gz | agua agua_c.tsv ref_c.tsv | junta catalogo.tsv.gz mas.tsv…
-Sale un GeoJSON con k: I inundación, L ladera, T tsunami, V volcán, S sismo, R ruta de evacuación; g: 1 muy bajo … 5 muy alto; n: nombre."""
+Sale un GeoJSON con k: I inundación, L ladera, T tsunami, V volcán, S sismo, R ruta de evacuación, Z ceniza, A volcán activo, D falla; g: 1 muy bajo … 5 muy alto; n: nombre.
+En los municipios (k I con c, su clave), p trae un dígito por peligro: inundación, ciclón, sequía, tormenta eléctrica, granizo, nevada, frío, calor, tornado y hundimiento."""
 import gzip, json, math, sys, time, urllib.parse, urllib.request
 
 B = 'https://rmgir.proyectomesoamerica.org/server/rest/services/ANR/'
@@ -90,7 +91,18 @@ if __name__ == '__main__':
                 print('\t'.join([sv['name'].split('/')[-1], str(l['id']), ' > '.join(r), l['name'], str(l.get('type', '')), str(l.get('geometryType', '')).replace('esriGeometry', '')]), flush=True)
     elif sys.argv[1].endswith('.gz'):
         S = []; N5 = {'MUY BAJO': 1, 'BAJO': 2, 'MEDIO': 3, 'ALTO': 4, 'MUY ALTO': 5}
-        for f in todo(H + '52', .006, 'NOM_MUN,PELIGRO_IN'): pon(S, f, 'I', N5.get(str(f['attributes']['PELIGRO_IN']).strip().upper(), 0), f['attributes']['NOM_MUN'], 2e-5)
+        # un dígito por peligro en cada municipio, en este orden: inundación, ciclón, sequía, tormenta eléctrica, granizo, nevada, frío, calor, tornado, hundimiento (0 sin dato)
+        M = {}
+        def munis(i, n, cl, va, si=0):
+            try: F = pide(H + n if n != 'h' else G + '374', returnGeometry='false', outFields=cl + ',' + va)['features']
+            except Exception as e: print('municipios', n, e); return
+            for f in F:
+                a = f['attributes']; c = str(a[cl] or '').strip().zfill(5); v = a[va]; g = (4 if n == 'h' or float(v or 0) > 0 else 1) if si else N5.get(str(v).strip().upper(), 0); M.setdefault(c, ['0'] * 10)[i] = str(g)
+            print('municipios', n, len(F), flush=True)
+        for i, (n, cl, va, si) in enumerate((('52', 'CLV', 'PELIGRO_IN', 0), ('69', 'CLAVETXT', 'GPCT', 0), ('5', 'CLAVESHP', 'CLA_SEQ', 0), ('23', 'CLAVESHP', 'CLA_TORELE', 0), ('32', 'CLAVESHP', 'CLA_GRA', 0), ('40', 'CLAVESHP', 'CLA_NEV', 0), ('56', 'CLAVESHP', 'CLA_BAJTEM', 0), ('62', 'CLAVESHP', 'F17_GP_OC_1', 0), ('111', 'CLAVESHP', 'TOR_MUN', 1), ('h', 'CLAVE', 'NOM_MUN', 1))): munis(i, n, cl, va, si)
+        for f in todo(H + '52', .006, 'NOM_MUN,PELIGRO_IN,CLV'):
+            a = f['attributes']; n = len(S); pon(S, f, 'I', N5.get(str(a['PELIGRO_IN']).strip().upper(), 0), a['NOM_MUN'], 2e-5); c = str(a['CLV'] or '').strip().zfill(5)
+            for x in S[n:]: x['properties'].update(c=c, p=''.join(M.get(c, ['0'] * 10)))
         for f in todo(H + '49', 0, 'CUERPO_AGU,LOCALIDAD,MUNICIPIO'): a = f['attributes']; pon(S, f, 'I', 5, 'Punto crítico: ' + (a['CUERPO_AGU'] or 'sin nombre') + ', ' + (a['LOCALIDAD'] or a['MUNICIPIO'] or ''))
         for f in todo(G + '380', .004): pon(S, f, 'L', 4, 'Región con deslaves potenciales', 2e-6)
         for f in todo(G + '379', 0): a = f['attributes']; pon(S, f, 'L', 5, 'Deslave registrado: ' + str(a.get('UBICACIÓN') or a.get('MUNICIPIO')))
@@ -106,6 +118,24 @@ if __name__ == '__main__':
             try:
                 for f in todo(G + str(i), .0004): pon(S, f, 'V', g, n, 2e-7)
             except Exception as e: print(i, e)
+        B2, X2, J2, N2, M2, Y2, W2 = 'Ceboruco: ', 'El Chichón: ', 'Jocotitlán: ', 'San Martín Tuxtla: ', 'La Malinche: ', 'Tacaná: ', 'Tres Vírgenes: '
+        for i, n, g, ch in ((330, P + 'nube ardiente, probable', 4, 0), (333, P + 'nube ardiente, poco probable', 3, 0), (338, P + 'lodo (lahar), poco probable', 2, 2e-6), (76, B2 + 'nube ardiente', 4, 0), (72, B2 + 'lodo (lahar)', 3, 1e-6), (113, O + 'nube ardiente', 4, 0), (109, O + 'lodo (lahar) grande', 3, 2e-6), (155, X2 + 'nube ardiente', 5, 0), (156, X2 + 'oleada ardiente', 4, 0), (154, X2 + 'lodo (lahar)', 4, 0), (164, C + 'avalancha', 2, 0), (202, J2 + 'lodo (lahar)', 3, 0), (216, M2 + 'nube ardiente', 3, 0), (221, M2 + 'lodo (lahar)', 3, 2e-6), (347, N2 + 'nube ardiente', 3, 0), (352, N2 + 'lodo (lahar)', 3, 2e-6), (361, Y2 + 'nube ardiente', 4, 0), (358, Y2 + 'lodo (lahar)', 4, 1e-6), (366, W2 + 'nube ardiente', 3, 0), (371, W2 + 'lodo (lahar)', 3, 2e-6)):
+            try:
+                for f in todo(G + str(i), .0006): pon(S, f, 'V', g, n, ch or 2e-7)
+            except Exception as e: print(i, e, flush=True)
+        # ceniza: hasta dónde y cuánta
+        for i, n, g in ((318, P + 'rastros de ceniza, muy probable', 2), (316, P + 'ceniza de 1 mm, muy probable', 3), (315, P + 'ceniza de 1 cm, muy probable', 5), (322, P + 'ceniza de 1 mm, probable', 2), (321, P + 'ceniza de 1 cm, probable', 3), (320, P + 'ceniza de 10 cm, probable', 4), (163, C + 'ceniza', 3), (229, T + 'ceniza de 10 cm', 2), (230, T + 'ceniza de 10 cm', 2), (140, X2 + 'ceniza de 3 cm, como en 1982', 4), (141, X2 + 'ceniza de 30 cm, hace 550 años', 3), (211, J2 + 'ceniza y pómez de 10 cm', 2)):
+            try:
+                for f in todo(G + str(i), .004): pon(S, f, 'Z', g, n, 2e-6)
+            except Exception as e: print(i, e, flush=True)
+        try:
+            for f in todo(G + '100', .004): a = f['attributes']; t = str(a.get('OBSER') or '').lower(); pon(S, f, 'Z', 4 if 'mayor' in t else 3 if 'moder' in t or 'medi' in t else 2, O + 'ceniza y pómez', 2e-6)
+        except Exception as e: print(100, e, flush=True)
+        for f in todo(G + '2', 0): a = f['attributes']; pon(S, f, 'A', 1, ' '.join(str(a['NOMB']).split())); S[-1]['properties'].update(h=a.get('ELEV') or 0, t=str(a.get('ACTIV') or '').strip().lower(), d=str(a.get('TIPO') or '').strip().lower())
+        for i in (510, 511, 512):
+            try:
+                for f in todo(G + str(i), .001): pon(S, f, 'D', 1, 'Falla ' + str(f['attributes'].get('NOM_FALLA') or 'sin nombre').strip())
+            except Exception as e: print(i, e, flush=True)
         for f in todo(G + '242', .0004): pon(S, f, 'R', 1, 'Ruta de evacuación del Popocatépetl')
         def red(c): return [round(c[0], 4), round(c[1], 4)] if isinstance(c[0], (int, float)) else [red(x) for x in c]
         for f in S: f['geometry']['coordinates'] = red(f['geometry']['coordinates'])
